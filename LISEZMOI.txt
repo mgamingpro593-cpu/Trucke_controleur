@@ -1,0 +1,15 @@
+LUNIA TRUCK CONTROL - manette de camion pour Truckers of Europe 3
+
+1) Sur le PC : installer ViGEmBus, puis  pip install -r requirements.txt
+2) Lancer start_bridge.bat (le mettre dans shell:startup pour qu'il démarre avec Windows)
+3) Lancer Truckers of Europe 3 (sur PC via BlueStacks), activer la manette dans ses réglages
+4) Sur le téléphone : ouvrir l'adresse affichée par le pont -> "Connecté au jeu" s'affiche tout seul
+
+COMMANDES
+- Volant à gauche, frein et gaz à droite (glisser le doigt vers le bas = appuyer plus fort)
+- Levier + / - : en Auto R-N-D, en Manuelle R-N-1 à 12 (sans embrayage)
+- Croix : clignotants et warning. Boutons ronds : phares, essuie-glace, frein moteur, klaxon
+- Choisir la même boîte dans les réglages Camion du jeu, et démarrer avec le jeu ET la manette sur N
+- Changer de boîte à l'arrêt
+
+Les touches envoyées sont dans MAP en haut de bridge.py : à faire correspondre à tes commandes dans le jeu.

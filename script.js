@@ -4,11 +4,11 @@ const vib = p => navigator.vibrate && navigator.vibrate(p);
 
 const S = {
   engine: false, gear: "N", steer: 0, rpm: 0, speed: 0, auto: false, ag: 1, shiftT: 0,
-  accelerator: 0, brake: 0, clutch: 0,
+  accelerator: 0, brake: 0,
   left: false, right: false, hazard: false, headlights: false,
   wipers: false, engineBrake: false, parking: true
 };
-const T = { accelerator: 0, brake: 0, clutch: 0 };      // consigne des pédales
+const T = { accelerator: 0, brake: 0 };               // consigne des pédales
 // Vitesse (km/h) à 2000 tr/min pour chaque rapport
 const TOP = { R: 6, 1: 6, 2: 9, 3: 12, 4: 16, 5: 21, 6: 27, 7: 34, 8: 42, 9: 52, 10: 63, 11: 76, 12: 90 };
 
@@ -16,36 +16,25 @@ const TOP = { R: 6, 1: 6, 2: 9, 3: 12, 4: 16, 5: 21, 6: 27, 7: 34, 8: 42, 9: 52,
 let msgText = "", msgUntil = 0, msgWarn = false;
 function say(t, ms = 2500, warn = true) { msgText = t; msgUntil = performance.now() + ms; msgWarn = warn; }
 
-/* ---------- Cadrans ---------- */
-const ang = (v, max) => -135 + 270 * clamp(v, 0, max) / max;
-function buildGauge(id, max, major, minor, redFrom) {
-  let h = "";
-  for (let v = 0; v <= max; v += minor) {
-    const big = v % major === 0, a = (ang(v, max) - 90) * Math.PI / 180;
-    const r1 = big ? 72 : 78, r2 = 86, c = Math.cos(a), s = Math.sin(a);
-    h += `<line x1="${100 + r1 * c}" y1="${100 + r1 * s}" x2="${100 + r2 * c}" y2="${100 + r2 * s}" class="${big ? "t1" : "t0"}${v >= redFrom ? " red" : ""}"/>`;
-    if (big) h += `<text x="${100 + 56 * c}" y="${104 + 56 * s}">${id === "tRpm" ? v : v}</text>`;
-  }
-  $(id).innerHTML = h;
-}
-buildGauge("tSpeed", 120, 20, 10, 999);
-buildGauge("tRpm", 25, 5, 1, 22);
-
-/* ---------- Boîte de vitesses ---------- */
+/* ---------- Levier séquentiel : R - N - D (auto) ou R - N - 1 à 12 (manuelle) ---------- */
+const order = () => S.auto ? ["R", "N", "D"] : ["R", "N", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
+const knob = $("knob");
 function syncGears() {
-  document.querySelectorAll("[data-gear]").forEach(b => b.classList.toggle("selected", b.dataset.gear === S.gear));
+  const o = order();
+  knob.textContent = S.gear;
+  knob.style.top = `${74 - 48 * o.indexOf(S.gear) / (o.length - 1)}%`;
 }
-document.querySelectorAll("[data-gear]").forEach(b => b.addEventListener("click", () => {
-  const g = b.dataset.gear;
-  if (S.auto && Math.abs(S.speed) > 3 && (g === "R" || (g === "D" && S.gear === "R"))) { say("Arrête-toi avant de changer de sens", 2200); vib([60, 40, 60]); return; }
-  if (!S.auto && g !== "N" && S.engine && S.clutch < 0.65) {
-    b.classList.add("bad"); setTimeout(() => b.classList.remove("bad"), 350);
-    say("Craquement ! Enfonce l'embrayage avant de passer le rapport", 2600);
-    vib([60, 40, 60]);
-    return;
+function shift(step) {
+  const o = order(), g = o[o.indexOf(S.gear) + step];
+  if (!g) return;
+  if (g === "R" && Math.abs(S.speed) > 3) {
+    knob.classList.add("bad"); setTimeout(() => knob.classList.remove("bad"), 350);
+    say("Arrête-toi avant la marche arrière", 2200); vib([60, 40, 60]); return;
   }
-  S.gear = g; if (g === "D") S.ag = 1; syncGears();
-}));
+  S.gear = g; if (g === "D") S.ag = 1; vib(25); syncGears();
+}
+$("gearUp").addEventListener("pointerdown", () => shift(1));
+$("gearDown").addEventListener("pointerdown", () => shift(-1));
 
 /* ---------- Pédales (multi-touch, glisse vers le bas = plus fort) ---------- */
 const pedals = [...document.querySelectorAll(".pedal")];
@@ -77,7 +66,6 @@ wheel.addEventListener("pointermove", e => {
 let arm = null;
 function syncExtras() {
   document.querySelectorAll("[data-toggle]").forEach(b => b.classList.toggle("active", S[b.dataset.toggle]));
-  document.body.classList.toggle("night", S.headlights);
 }
 document.querySelectorAll("[data-toggle]").forEach(b => b.addEventListener("click", () => {
   const k = b.dataset.toggle; S[k] = !S[k]; arm = null;
@@ -89,14 +77,13 @@ document.querySelectorAll("[data-toggle]").forEach(b => b.addEventListener("clic
 
 $("contactBtn").addEventListener("click", () => {
   if (S.engine) { S.engine = false; say("Contact coupé", 1500, false); return; }
-  if (S.auto ? S.gear !== "N" : (S.gear !== "N" && S.clutch < 0.6)) { say(S.auto ? "Mets la boîte sur N pour démarrer" : "Débraye ou passe au point mort pour démarrer", 2800); return; }
+  if (S.gear !== "N") { say("Mets la boîte sur N pour démarrer", 2800); return; }
   S.engine = true; vib(80);
 });
 
 /* ---------- Boîte manuelle / automatique ---------- */
 $("modeBtn").addEventListener("click", () => {
   S.auto = !S.auto; S.gear = "N"; S.ag = 1;
-  document.body.classList.toggle("auto", S.auto);
   $("modeBtn").textContent = S.auto ? "Boîte : Auto" : "Boîte : Manuelle";
   $("modeBtn").classList.toggle("on", S.auto);
   syncGears();
@@ -163,7 +150,7 @@ connect();
 setInterval(() => {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({
     steering: +(S.steer / 540).toFixed(3), throttle: +S.accelerator.toFixed(3), brake: +S.brake.toFixed(3),
-    clutch: +S.clutch.toFixed(3), gear: S.gear, mode: S.auto ? "auto" : "manual", engine: S.engine, left: S.left, right: S.right, hazard: S.hazard,
+    gear: S.gear, mode: S.auto ? "auto" : "manual", engine: S.engine, left: S.left, right: S.right, hazard: S.hazard,
     headlights: S.headlights, wipers: S.wipers, engineBrake: S.engineBrake, parking: S.parking, horn: S.horn
   }));
 }, 50);
@@ -173,7 +160,7 @@ function sim(dt) {
   for (const k in T) S[k] += (T[k] - S[k]) * (1 - Math.exp(-dt * (T[k] > S[k] ? 14 : 9)));
 
   const g = S.auto && S.gear === "D" ? String(S.ag) : S.gear, n = g === "N" ? 0 : g === "R" ? 1 : +g, top = TOP[g] || 1, dir = g === "R" ? -1 : 1;
-  const eng = g === "N" ? 0 : S.auto ? 1 : clamp((0.75 - S.clutch) / 0.45, 0, 1);   // embrayage : point de patinage
+  const eng = g === "N" ? 0 : 1;                         // embrayage automatique
   const wr = g === "N" ? 0 : Math.abs(S.speed) / top * 2000;            // régime imposé par les roues
   const held = S.brake > 0.6 || S.parking;
 
@@ -184,20 +171,15 @@ function sim(dt) {
     else if (S.ag > 1 && wr < (S.accelerator > 0.7 ? 1150 : 850)) { S.ag--; S.shiftT = 0.7; }
   }
 
-  // Calage : trop haut rapport, ou roues bloquées, embrayage relâché
-  if (!S.auto && S.engine && eng > 0.9 && wr < 400 && (n >= 3 || held)) {
-    S.engine = false; say("Moteur calé — remets le contact", 3500); vib(200);
-  }
-
   let drive = 0;
   if (S.engine) {
     const tq = S.rpm > 2200 ? 0 : clamp((S.rpm - 500) / 700, 0.35, 1);
     const mult = g === "R" ? 3 : 4.5 * (1.1 - 0.85 * n / 12);
     drive = eng * (S.accelerator * tq * mult + clamp((700 - wr) / 700, 0, 1) * 1.2);
     let tr = 700 + S.accelerator * 1500;
-    if (eng > 0) { const e = S.auto ? Math.min(eng, 0.4 + 0.5 * clamp(wr / 1500, 0, 1)) : eng; tr = Math.max(700, tr * (1 - e) + wr * e); }
+    if (eng > 0) { const e = 0.4 + 0.5 * clamp(wr / 1500, 0, 1); tr = Math.max(700, tr * (1 - e) + wr * e); }
     tr = Math.min(tr, 2400);
-    S.rpm += (tr - S.rpm) * (1 - Math.exp(-dt * (eng > 0.6 ? 10 : 5)));
+    S.rpm += (tr - S.rpm) * (1 - Math.exp(-dt * (eng > 0 ? 10 : 5)));
   } else S.rpm *= Math.exp(-dt * 4);
 
   let res = 0.15 + 0.00008 * S.speed * S.speed + S.brake * 28 + (S.parking ? 25 : 0);
@@ -222,13 +204,10 @@ function sim(dt) {
 }
 
 /* ---------- Affichage ---------- */
-let last = performance.now(), boot = 0;
+let last = performance.now();
 function render(now) {
-  const sweep = boot < 1.3 ? Math.sin(Math.PI * boot / 1.3) : 0;     // test des aiguilles au démarrage
-  const sp = Math.max(Math.abs(S.speed), sweep * 120), rp = Math.max(S.rpm, sweep * 2500);
-  $("needleS").setAttribute("transform", `rotate(${ang(sp, 120)} 100 100)`);
-  $("needleR").setAttribute("transform", `rotate(${ang(rp / 100, 25)} 100 100)`);
   $("speed").textContent = Math.round(Math.abs(S.speed));
+  $("rpmBar").style.transform = `scaleX(${clamp(S.rpm / 2500, 0, 1)})`;
   $("rpm").textContent = Math.round(S.rpm / 10) * 10;
   $("gearDisplay").textContent = S.auto && S.gear === "D" ? "D" + S.ag : S.gear;
   wheel.style.transform = `rotate(${S.steer}deg)`;
@@ -261,7 +240,7 @@ function render(now) {
 }
 
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now; boot += dt;
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
   sim(dt); render(now); requestAnimationFrame(frame);
 }
 syncExtras(); syncGears();
